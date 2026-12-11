@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orbit Watch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="sky" aria-hidden="true"></div>
+<div class="loader" id="loader"><div><div class="ring"></div><p id="loadmsg">Loading orbital catalogue…</p></div></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<header class="top">
+  <a class="brand" href="#live" aria-label="Orbit Watch">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="8" fill="#2f9be0"/><circle cx="20" cy="20" r="8" fill="url(#g)" opacity=".7"/><ellipse cx="20" cy="20" rx="17" ry="7" fill="none" stroke="#7fd0ff" stroke-width="1.4" transform="rotate(-25 20 20)"/><circle cx="34" cy="13" r="2.2" fill="#ff4d4d"/><defs><radialGradient id="g" cx=".35" cy=".35"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs></svg>
+    <span><b>Orbit Watch</b><small data-i18n="brand.sub">Space-debris tracking &amp; collision risk</small></span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="#live" class="on" data-i18n="nav.live">Live map</a><a href="#accuracy" data-i18n="nav.acc">Accuracy</a><a href="#research" data-i18n="nav.research">Research</a><a href="#batch" data-i18n="nav.conj">Conjunctions</a><a href="#method" data-i18n="nav.method">Method</a>
+  </nav>
+  <form class="topsearch" id="topSearch" role="search"><input id="topQ" type="search" data-i18n-ph="search.ph" placeholder="Satellite name or NORAD ID" aria-label="Search satellites"></form>
+  <button class="lang" id="langBtn" aria-label="Switch language">한국어</button>
+  <div class="clock" id="clock"><i></i><span>— UTC</span></div>
+</header>
+
+<section class="live" id="live">
+  <div id="globe">
+    <div class="hud">
+      <h1 data-i18n="hero.h1">Every tracked fragment, moving in real time</h1>
+      <p data-i18n="hero.p">Positions are propagated in your browser with SGP4 from each object's latest TLE. Click a dot to see its orbit and forecast uncertainty.</p>
+      <div class="stats">
+        <div class="stat"><span class="num" id="sObjs">—</span><small data-i18n="stat.objs">objects tracked</small></div>
+        <div class="stat"><span class="num" id="sAge">—</span><small data-i18n="stat.age">median TLE age</small></div>
+        <div class="stat"><span class="num" id="sClose">—</span><small data-i18n="stat.close">closest approach, next 24 h</small></div>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="timebar">
+      <div class="t"><span id="simTime">—</span><small id="simRel">live</small></div>
+      <div class="seg" id="speeds" role="group" aria-label="Speed">
+        <button data-s="0" aria-label="Pause">❚❚</button><button data-s="1" class="on">1×</button><button data-s="60">60×</button><button data-s="600">600×</button><button data-s="3600" data-i18n="speed.hps">1 h/s</button>
+      </div>
+      <input type="range" id="scrub" min="-4320" max="10080" step="1" value="0" aria-label="Time offset">
+      <button class="btn" id="nowBtn" data-i18n="time.nowBtn">Now</button>
+    </div>
+  </div>
+
+  <aside class="console" aria-label="Console">
+    <div class="tabs" role="tablist">
+      <button class="on" data-p="pObj" role="tab" data-i18n="tab.obj">Object</button>
+      <button data-p="pRisk" role="tab"><span data-i18n="tab.risk">Risks</span><span class="badge" id="riskBadge" hidden>0</span></button>
+      <button data-p="pCat" role="tab" data-i18n="tab.cat">Search</button>
+      <button data-p="pIns" role="tab" data-i18n="tab.ins">Insights</button>
+      <button data-p="pData" role="tab" data-i18n="tab.data">Data</button>
+    </div>
+    <div class="pane on" id="pObj"></div>
+    <div class="pane" id="pRisk">
+      <h3 id="riskTitle" data-i18n="risk.title">Close approaches, next 24 h</h3>
+      <p class="note" id="riskNote"></p>
+      <div class="progress"><i id="riskProg"></i></div>
+      <div class="list" id="riskList"></div>
+      <button class="btn ghost" id="rescreen" style="margin-top:12px" data-i18n="risk.rescreen">Re-screen all pairs from current time</button>
+    </div>
+    <div class="pane" id="pCat">
+      <form id="catForm" class="row2"><input class="search" id="q" type="search" data-i18n-ph="search.ph" placeholder="Satellite name or NORAD ID" aria-label="Search"><button class="btn" data-i18n="search.live">Live search</button></form>
+      <div class="chips" id="presets"></div>
+      <p class="note" id="liveNote" hidden></p>
+      <div class="list" id="liveList"></div>
+      <h3 style="margin-top:14px" id="localHead" data-i18n="search.local">In the current catalogue</h3>
+      <div class="list" id="catList"></div>
+    </div>
+    <div class="pane" id="pIns">
+      <h3 data-i18n="loc.title">Your location</h3>
+      <div class="chips" id="locPresets"></div>
+      <form class="row2" id="locForm"><input class="search" id="locLat" inputmode="decimal" aria-label="Latitude" data-i18n-ph="loc.lat" placeholder="Latitude"><input class="search" id="locLon" inputmode="decimal" aria-label="Longitude" data-i18n-ph="loc.lon" placeholder="Longitude"><button class="btn" data-i18n="loc.apply">Set</button></form>
+      <h3 style="margin-top:16px" id="overTitle"></h3>
+      <p class="hint" id="overNote"></p>
+      <div class="list" id="overList"></div>
+      <h3 style="margin-top:20px" data-i18n="ins.shells">Crowded altitude shells</h3>
+      <label class="sw"><input type="checkbox" id="optShells"> <span data-i18n="ins.shellsShow">Show density shells on the globe</span></label>
+      <div class="bars" id="shellBars"></div>
+      <h3 style="margin-top:20px" data-i18n="ins.timeline">Catalogue by launch year</h3>
+      <div class="fig small" id="tlFig"><svg id="tlSvg" role="img" aria-label="Objects by launch year"></svg><div class="tip" id="tlTip"></div></div>
+      <div class="slider"><span data-i18n="ins.upto">Show launched up to</span> <input type="range" id="yearCut" min="1957" max="2026" value="2026"><b id="yearV">2026</b></div>
+      <p class="hint" data-i18n="ins.tlNote">Debris keeps its parent's launch designator, so fragments count in the parent's launch year, not the breakup year.</p>
+      <h3 style="margin-top:20px" data-i18n="ins.decay">Fastest orbital decay</h3>
+      <div class="list" id="decayList"></div>
+      <h3 style="margin-top:20px" data-i18n="ins.watch">Watch list and alerts</h3>
+      <p class="hint" id="watchHint" data-i18n="ins.watchHint">Star objects in the Object tab. After each screening, any watched object closer than the threshold raises an alert here.</p>
+      <div class="slider"><span data-i18n="ins.thr">Alert threshold</span> <input type="range" id="thr" min="1" max="50" value="25"><b id="thrV">25 km</b></div>
+      <div class="list" id="watchList"></div>
+    </div>
+    <div class="pane" id="pData">
+      <h3 data-i18n="data.src">Data source</h3>
+      <p class="note" id="srcNote"></p>
+      <h3 style="margin-top:18px" data-i18n="data.fetch">Fetch current TLEs</h3>
+      <select id="group" aria-label="CelesTrak group">
+        <option value="cosmos-2251-debris">Cosmos 2251 debris</option>
+        <option value="iridium-33-debris">Iridium 33 debris</option>
+        <option value="fengyun-1c-debris">Fengyun-1C debris</option>
+        <option value="cosmos-1408-debris">Cosmos 1408 debris</option>
+        <option value="stations">Space stations</option>
+        <option value="last-30-days">Last 30 days' launches</option>
+        <option value="gps-ops">GPS</option>
+        <option value="geo">GEO</option>
+      </select>
+      <div class="row2" style="margin-top:8px"><button class="btn" id="fetchBtn" data-i18n="data.fetchBtn">Fetch live</button><button class="btn ghost" id="restoreBtn" data-i18n="data.restore">Restore project set</button></div>
+      <p class="note" id="fetchNote" style="margin-top:10px" data-i18n="data.fetchNote">Live fetch works when the site runs from python web/server.py. On a hosted copy, download a TLE file from CelesTrak and drop it below.</p>
+      <div class="drop" id="drop"><span data-i18n="data.drop">Drop a .tle / .txt file here</span><br><label class="btn ghost" style="display:inline-block;margin-top:8px"><span data-i18n="data.choose">Choose file</span><input type="file" id="file" accept=".tle,.txt,.3le" hidden></label></div>
+      <h3 style="margin-top:18px" data-i18n="data.display">Display</h3>
+      <label class="sw"><input type="checkbox" id="optOrbit" checked> <span data-i18n="opt.orbit">Orbit trail for selected object</span></label>
+      <label class="sw"><input type="checkbox" id="optUnc" checked> <span data-i18n="opt.unc">Forecast-uncertainty ellipsoid</span></label>
+      <label class="sw"><input type="checkbox" id="optGhost" checked> <span data-i18n="opt.ghost">EKF / UKF forecast ghosts</span></label>
+      <label class="sw"><input type="checkbox" id="optMap" checked> <span data-i18n="opt.map">Ground-track map</span></label>
+      <label class="sw"><input type="checkbox" id="optRot"> <span data-i18n="opt.rot">Auto-rotate camera</span></label>
+      <div class="slider"><span data-i18n="opt.exag">Ellipsoid and offset scale</span> <input type="range" id="exag" min="1" max="50" value="10"><b id="exagV">×10</b></div>
+    </div>
+  </aside>
+</section>
+
+<section class="band" id="accuracy">
+  <div class="wrap glass reveal">
+    <h2 id="accTitle"></h2>
+    <p class="lede" id="accLede"></p>
+    <div class="controls" id="clsChips" role="group"></div>
+    <div class="grid2">
+      <div>
+        <div class="fig" id="accFig"><svg id="accSvg" role="img"></svg><div class="tip" id="accTip"></div></div>
+        <p class="hint" data-i18n="acc.cap">Median 3-D position error (log scale) against the later TLE nearest each horizon.</p>
+        <label class="sw"><input type="checkbox" id="showKF" checked> <span data-i18n="acc.kf">Show linear KF baseline</span></label>
+      </div>
+      <div>
+        <div class="kpis" id="kpis"></div>
+        <h3 style="margin-top:20px" data-i18n="acc.rtn">Where the 7-day error lives (EKF)</h3>
+        <div class="bars" id="rtn"></div>
+        <p class="hint" data-i18n="acc.rtnCap">Median |error| per RTN axis. In-track dominates, as expected from drag and timing error.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="ml">
+  <div class="wrap glass reveal">
+    <h2 id="mlTitle"></h2>
+    <p class="lede" id="mlLede"></p>
+    <div class="multi" id="mlGrid"></div>
+  </div>
+</section>
+
+<section class="band" id="research">
+  <div class="wrap glass reveal">
+    <h2 id="resTitle"></h2>
+    <p class="lede" id="resLede"></p>
+    <div class="grid2" style="margin-top:18px">
+      <div>
+        <h3 data-i18n="res.a">Residual correction at 7 days (median 3-D error, km)</h3>
+        <div id="resBars"></div>
+        <p class="hint" data-i18n="res.aCap">Held-out future period. Shorter is better; each bar is scaled within its orbit class.</p>
+      </div>
+      <div>
+        <h3 data-i18n="res.c">TLE age vs. what Pc can still flag</h3>
+        <div class="fig" style="min-height:300px"><svg id="ageSvg" role="img"></svg><div class="tip" id="ageTip"></div></div>
+        <p class="hint" id="ageCap"></p>
+      </div>
+    </div>
+    <div class="grid3">
+      <div class="mcell"><h3 data-i18n="res.e">What drives in-track error</h3><div class="bars" id="impBars"></div></div>
+      <div class="mcell"><h3 data-i18n="res.d">Cross-breakup transfer</h3><div id="transfer"></div></div>
+      <div class="mcell"><h3 data-i18n="res.b">Learned 90% error bound</h3><div id="quant"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="batch">
+  <div class="wrap glass reveal">
+    <h2 id="batchTitle"></h2>
+    <p class="lede" id="batchLede"></p>
+    <div class="scroll"><table id="cTable"><thead><tr><th data-i18n="tbl.pair">Pair</th><th data-i18n="tbl.cls">Classes</th><th class="n" data-i18n="tbl.tca">TCA (UTC)</th><th class="n" data-i18n="tbl.miss">Miss [km]</th><th class="n" data-i18n="tbl.v">Rel. speed [km/s]</th><th class="n">σ [km]</th><th class="n" data-i18n="tbl.pc">Pc (indicative)</th><th data-i18n="tbl.risk">Risk</th></tr></thead><tbody></tbody></table></div>
+    <p class="hint" data-i18n="tbl.click">Click a row to replay that encounter on the globe.</p>
+  </div>
+</section>
+
+<section class="band" id="method">
+  <div class="wrap glass reveal">
+    <h2 data-i18n="m.title">From TLE history to a collision-risk score</h2>
+    <div class="pipe" id="pipe"></div>
+    <div class="cols">
+      <div><h3 data-i18n="m.addsT">What the live map adds</h3><ul class="clean" id="adds"></ul></div>
+      <div><h3 data-i18n="m.careT">Read the numbers with care</h3><ul class="clean" id="care"></ul></div>
+    </div>
+  </div>
+</section>
+
+<footer><div class="wrap" id="foot"></div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

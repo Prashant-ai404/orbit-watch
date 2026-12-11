@@ -1,0 +1,10 @@
+numpy>=1.26
+scipy>=1.11
+pandas>=2.0
+sgp4>=2.23
+requests>=2.31
+matplotlib>=3.8
+torch>=2.2          # only needed for scripts/train_ml.py
+streamlit>=1.35     # only needed for the dashboard
+plotly>=5.20        # only needed for the dashboard
+pytest>=8.0

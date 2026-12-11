@@ -1,0 +1,10 @@
+# One-click deploy on Render.com (free web service): New + > Blueprint > pick this repo.
+services:
+  - type: web
+    name: orbit-watch
+    runtime: docker
+    plan: free
+    healthCheckPath: /index.html
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
