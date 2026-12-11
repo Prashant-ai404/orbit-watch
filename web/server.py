@@ -61,6 +61,10 @@ def fresh(ids: str) -> bytes:
             return b"", None
         except Exception as e:                               # noqa: BLE001
             return b"", str(e)
+    if nums:                                   # probe once: fail fast if CelesTrak is unreachable from this host
+        first, err = one(nums[0])
+        if err:
+            raise ConnectionError(f"CelesTrak unreachable: {err}")
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(one, nums))
     errs = [e for _, e in res if e]
@@ -76,7 +80,7 @@ def celestrak(key: str, val: str) -> bytes:
         return f.read_bytes()
     req = urllib.request.Request(GP.format(key=key, val=urllib.parse.quote(val)),
                                  headers={"User-Agent": "OrbitWatch/1.0 (research dashboard)"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=20) as r:
         body = r.read()
     if b"\n1 " not in body and not body.startswith(b"1 "):
         if f.exists():                       # CelesTrak answered with an error page: keep old data

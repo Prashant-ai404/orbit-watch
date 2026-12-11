@@ -427,6 +427,27 @@ function drawMap() {
   x.fillStyle = '#ffd36b'; x.beginPath(); x.arc((sxp + 180) / 360 * W, (90 - latS * DEG) / 180 * H, 5, 0, 6.283); x.fill();
 }
 
+/* ---------- CelesTrak straight from the visitor's browser (used when our server cannot reach it,
+   e.g. a cloud host whose shared IP CelesTrak throttles). Cached 2 h per query, as CelesTrak asks. ---------- */
+async function ctDirect(params) {
+  const key = 'ow.ct.' + params, now = Date.now();
+  const hit = store.get(key, null); if (hit && now - hit.t < 72e5) return hit.v;
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await fetch('https://celestrak.org/NORAD/elements/gp.php?' + params + '&FORMAT=tle', { signal: ac.signal });
+    const v = r.ok ? await r.text() : '';
+    const ok = /^1 /m.test(v); if (ok) store.set(key, { t: now, v });
+    return ok ? v : '';                       // '' = answered but no data (e.g. "No GP data found")
+  } finally { clearTimeout(to); }             // a thrown error = unreachable (network, CORS or page security policy)
+}
+async function ctTerms(q) {   // same rules as the server: digits -> CATNR, text -> NAME (partial match)
+  const terms = q.split(',').map(x => x.trim()).filter(x => /^[A-Za-z0-9 \-_.()/+]{2,40}$/.test(x)).slice(0, 8);
+  let out = '', fails = 0;
+  for (const x of terms) { try { out += (await ctDirect((/^\d+$/.test(x) ? 'CATNR=' : 'NAME=') + encodeURIComponent(x))) + '\n'; } catch (e) { fails++; } }
+  if (terms.length && fails === terms.length) throw new Error('unreachable');
+  return out;
+}
+
 /* ---------- passes over the observer ---------- */
 const locName = () => { const p = LOCS.find(l => l.key === st.obs.key); return p ? p[lang] : `${st.obs.lat.toFixed(2)}°, ${st.obs.lon.toFixed(2)}°`; };
 const compass = az => t('dir')[Math.round(((az % 360) + 360) % 360 / 22.5) % 16];
@@ -555,9 +576,12 @@ async function liveSearch(q) {
   q = q.trim(); if (!q) return;
   const note = $('#liveNote'); note.hidden = false; note.textContent = t('search.searching', q); $('#liveList').innerHTML = '';
   try {
-    const r = await fetch('api/search?q=' + encodeURIComponent(q)), txt = await r.text();
-    if (r.status === 502) { liveRes = []; note.textContent = t('search.err', txt.replace(/^error:\s*/, '').slice(0, 140)); renderLive(); return; }
-    if (!r.ok) throw new Error(r.status);
+    let txt = null, srvErr = '';
+    try { const r = await fetch('api/search?q=' + encodeURIComponent(q)); const b = await r.text(); if (r.ok) txt = b; else if (r.status === 502) srvErr = b.replace(/^error:\s*/, '').slice(0, 140); } catch (e) { /* no server */ }
+    if (txt === null) {
+      try { txt = await ctTerms(q); }
+      catch (e) { liveRes = []; note.textContent = srvErr ? t('search.err', srvErr) : t('search.offline'); renderLive(); return; }
+    }
     liveRes = parseTLE(txt);
     note.textContent = liveRes.length ? t('search.found', liveRes.length) : t('search.none', q);
   } catch (e) { liveRes = []; note.textContent = t('search.offline'); }
@@ -749,8 +773,9 @@ $('#restoreBtn').onclick = () => useCatalogue(project, ['data.project']);
 $('#fetchBtn').onclick = async () => {
   const g = $('#group').value, note = $('#fetchNote'); note.textContent = t('data.fetching');
   try {
-    const r = await fetch('api/tle?group=' + encodeURIComponent(g)), txt = await r.text();
-    if (!r.ok) throw new Error(txt.slice(0, 160) || r.status);
+    let txt = null, err = '';
+    try { const r = await fetch('api/tle?group=' + encodeURIComponent(g)); const b = await r.text(); if (r.ok) txt = b; else err = b.slice(0, 160) || r.status; } catch (e) { err = e.message; }
+    if (txt === null) { try { txt = await ctDirect('GROUP=' + encodeURIComponent(g)); } catch (e) { throw new Error(err || e.message); } }
     const objs = parseTLE(txt); if (!objs.length) throw new Error('no TLEs');
     useCatalogue(objs, ['data.group', g, fmtUTC(Date.now()).slice(0, 16), objs.length]); note.textContent = t('data.loaded', objs.length);
   } catch (e) { note.textContent = t('data.fail', e.message); }
@@ -973,9 +998,15 @@ setInterval(() => $('#clock span').textContent = fmtUTC(Date.now()).slice(11) + 
 async function loadFresh() {
   try {
     const ctl2 = new AbortController(), to = setTimeout(() => ctl2.abort(), 90000);
-    const r = await fetch('api/fresh?ids=' + project.map(o => o.id).join(','), { signal: ctl2.signal }); clearTimeout(to);
-    if (!r.ok) return;
-    const got = new Map(parseTLE(await r.text()).map(o => [o.id, o])); if (!got.size) return;
+    let txt = '';
+    try { const r = await fetch('api/fresh?ids=' + project.map(o => o.id).join(','), { signal: ctl2.signal }); if (r.ok) txt = await r.text(); } catch (e) { /* no server */ }
+    clearTimeout(to);
+    if (!/^1 /m.test(txt)) {   // server missing or blocked: fetch the source groups from the browser (8 requests, cached 2 h)
+      for (const g of ['cosmos-2251-debris', 'iridium-33-debris', 'fengyun-1c-debris', 'cosmos-1408-debris', 'resource', 'gps-ops', 'geo', 'molniya']) {
+        try { txt += (await ctDirect('GROUP=' + g)) + '\n'; } catch (e) { if (!txt) return; }
+      }
+    }
+    const got = new Map(parseTLE(txt).map(o => [o.id, o])); if (!got.size) return;
     const upd = project.map(o => { const n = got.get(o.id); return n && n.epoch > o.epoch ? makeObj(o.id, o.name, n.l1, n.l2, o.cls) || o : o; });
     const changed = upd.filter((o, i) => o !== project[i]).length; if (!changed) return;
     const wasProject = st.objs === project; project = upd;

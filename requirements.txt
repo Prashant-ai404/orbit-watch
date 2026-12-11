@@ -8,3 +8,5 @@ torch>=2.2          # only needed for scripts/train_ml.py
 streamlit>=1.35     # only needed for the dashboard
 plotly>=5.20        # only needed for the dashboard
 pytest>=8.0
+scikit-learn>=1.4
+tabulate>=0.9
